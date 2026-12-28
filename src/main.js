@@ -33,7 +33,7 @@ let last = 0; ScrollTrigger.create({ start: 0, end: 'max', onUpdate(s) { pos = s
 // ---------- 1: çizimden mutfağa ----------
 const S = { zoom: 0, reveal: 0, read: 0, fg: 0, dim: 0, shade: 0, pan: .5, draw: 0 };
 const btns = $$('.sw button'); let scene, touched = false;
-const pick = (c) => { if (scene?.setColor(c)) btns.forEach((b) => b.setAttribute('aria-pressed', b.dataset.c === c)); };
+const pick = (c) => { if (!scene) return; scene.setColor(c); btns.forEach((b) => b.setAttribute('aria-pressed', b.dataset.c === c)); };
 btns.forEach((b) => b.addEventListener('click', () => { touched = true; pick(b.dataset.c); }));
 gsap.set([heads.read, heads.build], { yPercent: 120 });
 if (!calm) {
@@ -53,7 +53,7 @@ if (!calm) {
 // ---------- 2: parçalar ----------
 const FR = 64, ex = $('.ex canvas'), ec = ex.getContext('2d'), frames = []; let anch, cur = calm ? FR - 1 : 0;
 const LABEL = { tezgah: ['Tezgâh', '2 cm kuvars', .13, -.05], kapak: ['Çekmece kapağı', '79,5 × 18,3 cm', -.18, -.07], cekmece: ['Çekmece kutusu', 'huş kontrplak', -.27, .0], yan: ['Yan panel', '58 × 72 cm', -.1, -.13], taban: ['Taban', '76,4 cm', .2, .05], ayak: ['Ayak', '10 cm', -.06, .1] };
-const svg = $('.ex svg'), tags = Object.entries(LABEL).map(([k, [n, d]]) => { const b = document.createElement('b'); b.innerHTML = `${n}<em>${d}</em>`; $('.tags').append(b); const l = document.createElementNS('http://www.w3.org/2000/svg', 'line'); svg.append(l); return { k, b, l }; });
+const svg = $('.ex svg'), tags = Object.entries(LABEL).map(([k, [n, d]]) => { const b = document.createElement('b'); b.style.opacity = 0; b.innerHTML = `${n}<em>${d}</em>`; $('.tags').append(b); const l = document.createElementNS('http://www.w3.org/2000/svg', 'line'); svg.append(l); return { k, b, l }; });
 function drawEx(f) {
   cur = f; const im = frames[Math.round(f)] || frames.findLast?.((x, i) => x && i <= f); if (im) { ec.clearRect(0, 0, 960, 960); ec.drawImage(im, 0, 0, 960, 960); } if (!anch) return;
   const w = ex.clientWidth, row = anch[Math.round(f)], box = $('.ex').getBoundingClientRect(), max = document.documentElement.clientWidth - tw - 8;
@@ -88,7 +88,7 @@ $('form').addEventListener('submit', (e) => { e.preventDefault(); const i = $('#
 // giriş 'y' ile, kaydırma 'yPercent' ile oynar: ikisi birbirini bozmaz
 if (!calm) gsap.set(heads.h1, { y: () => parseFloat(getComputedStyle($('h1')).fontSize) * 1.25 });
 tapeSize(); document.fonts.ready.then(tapeSize);
-const go = () => { document.documentElement.classList.add('ready'); loadFrames(); ScrollTrigger.refresh(); };
+const go = () => { document.documentElement.classList.add('ready'); Promise.resolve(scene?.kitchen).catch(console.error).then(loadFrames).then(() => scene?.loadColors()).catch(console.error); ScrollTrigger.refresh(); };
 createScene($('#gl'), S, (p) => $('.loader').style.setProperty('--p', p)).then((s) => {
   scene = s; if (import.meta.env.DEV) window.__s = S; gsap.ticker.add(() => { if ($('#sahne').getBoundingClientRect().bottom > 0) s.frame(); }); go();
   if (!calm) { gsap.to(S, { draw: 1, duration: 3, ease: 'power1.inOut', delay: .3 }); gsap.to(heads.h1, { y: 0, duration: 1.1, stagger: .022, ease: 'power4.out', delay: .5 }); }

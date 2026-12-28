@@ -46,15 +46,18 @@ export async function createScene(canvas, state, onProgress) {
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   const tex = (src, near, pre) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!pre); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, near ? gl.NONE : gl.BROWSER_DEFAULT_WEBGL); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); const f = near ? gl.NEAREST : gl.LINEAR; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
 
-  let done = 0; const need = ['table-bg.webp', 'table-fg.webp', 'data.webp', 'final-ceviz.webp'];
-  const [bg, fg, data, first] = await Promise.all(need.map((n) => img(import.meta.env.BASE_URL + 'img/' + n).then((i) => (onProgress(++done / need.length), i))));
+  // Önce masa ve çizim (hafif), sonra mutfak, en son diğer renkler: site beklemeden açılır.
+  let done = 0; const need = ['table-bg.webp', 'table-fg.webp'], load = (n) => img(import.meta.env.BASE_URL + 'img/' + n);
+  const [bg, fg] = await Promise.all(need.map((n) => img(import.meta.env.BASE_URL + 'img/' + n).then((i) => (onProgress(++done / need.length), i))));
   const lines = await (await fetch(import.meta.env.BASE_URL + 'img/lines.json')).json();
   await document.fonts.load('60px "Patrick Hand"', 'çğış 80');
   const sk = document.createElement('canvas'); sk.width = 2048; sk.height = 1152; drawSketch(sk, lines, 0);
-  const T = { bg: tex(bg), fg: tex(fg, false, true), data: tex(data, true), sk: tex(sk), ceviz: tex(first) };
-  COLORS.slice(1).forEach((c) => img(`${import.meta.env.BASE_URL}img/final-${c}.webp`).then((i) => { T[c] = tex(i); dirty = true; }));
+  const T = { bg: tex(bg), fg: tex(fg, false, true), sk: tex(sk) }, blank = tex(document.createElement('canvas'));
+  const kitchen = Promise.all([load('data.webp'), load('final-ceviz.webp')]).then(([d, f]) => { T.data = tex(d, true); T.ceviz = tex(f); dirty = true; });
+  const loadColors = () => Promise.all(COLORS.slice(1).map((c) => load(`final-${c}.webp`).then((i) => { T[c] = tex(i); if (want === c) setColor(c); })));
+  const setColor = (c) => { want = c; if (!T[c] || !T.ceviz) return; if (c === (to || from)) return; if (to) from = to; to = c; mix = 0; };
 
-  let dirty = true, lastDraw = -1; const m = [0, 0], mt = [0, 0]; let from = 'ceviz', to = null, mix = 0;
+  let dirty = true, lastDraw = -1; const m = [0, 0], mt = [0, 0]; let ready = 0, want = 'ceviz', from = 'ceviz', to = null, mix = 0;
   addEventListener('pointermove', (e) => { mt[0] = (e.clientX / innerWidth) * 2 - 1; mt[1] = 1 - (e.clientY / innerHeight) * 2; }, { passive: true });
   const size = () => { const d = Math.min(devicePixelRatio || 1, 1.75); canvas.width = canvas.clientWidth * d; canvas.height = canvas.clientHeight * d; gl.viewport(0, 0, canvas.width, canvas.height); dirty = true; };
   addEventListener('resize', size); size();
@@ -62,6 +65,7 @@ export async function createScene(canvas, state, onProgress) {
 
   function frame() {
     m[0] += (mt[0] - m[0]) * .06; m[1] += (mt[1] - m[1]) * .06;
+    if (T.ceviz && ready < 1) { ready = Math.min(1, ready + .03); dirty = true; }
     if (to) { mix = Math.min(1, mix + .016); dirty = true; if (mix >= 1) { from = to; to = null; mix = 0; } }
     if (state.draw !== lastDraw) { drawSketch(sk, lines, state.draw); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, T.sk); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sk); lastDraw = state.draw; dirty = true; }
     const k = [state.zoom, state.reveal, state.read, state.fg, state.dim, state.shade, state.pan, m[0].toFixed(3), m[1].toFixed(3)].join();
@@ -71,9 +75,9 @@ export async function createScene(canvas, state, onProgress) {
     const slack = Math.max(0, SIZE[0] - h1 * asp) / 2 * .94, px = lerp(-1, 1, state.pan) * slack, c1 = [CENTER[0] + Math.cos(ROT) * px, CENTER[1] + Math.sin(ROT) * px], c0 = [tall ? CENTER[0] - .15 : 0, tall ? 1.45 + Math.max(0, Math.min(.45, (asp - .46) * 5)) : 0];
     const H = h0 * Math.pow(h1 / h0, z), t = (h0 - H) / (h0 - h1 || 1);
     gl.uniform2f(U.uC, lerp(c0[0], c1[0], t), lerp(c0[1], c1[1], t)); gl.uniform2f(U.uM, m[0], m[1]); gl.uniform1f(U.uH, H); gl.uniform1f(U.uAsp, asp); gl.uniform1f(U.uRot, ROT * t);
-    gl.uniform1f(U.uReveal, state.reveal); gl.uniform1f(U.uRead, state.read); gl.uniform1f(U.uMix, to ? mix : 0); gl.uniform1f(U.uDim, state.dim); gl.uniform1f(U.uFg, state.fg); gl.uniform1f(U.uShade, state.shade); gl.uniform1f(U.uLamp, 1 - z); gl.uniform1f(U.uTall, tall ? 1 : 0);
-    [['tBg', T.bg], ['tFg', T.fg], ['tSk', T.sk], ['tData', T.data], ['tA', T[from]], ['tB', T[to || from]]].forEach(([n, x], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x); gl.uniform1i(U[n], i); });
+    gl.uniform1f(U.uReveal, state.reveal * ready); gl.uniform1f(U.uRead, state.read); gl.uniform1f(U.uMix, to ? mix : 0); gl.uniform1f(U.uDim, state.dim); gl.uniform1f(U.uFg, state.fg); gl.uniform1f(U.uShade, state.shade); gl.uniform1f(U.uLamp, 1 - z); gl.uniform1f(U.uTall, tall ? 1 : 0);
+    [['tBg', T.bg], ['tFg', T.fg], ['tSk', T.sk], ['tData', T.data || blank], ['tA', T[from] || blank], ['tB', T[to || from] || blank]].forEach(([n, x], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x); gl.uniform1i(U[n], i); });
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
-  return { frame, setColor(c) { if (!T[c] || c === (to || from)) return false; if (to) from = to; to = c; mix = 0; return true; }, get color() { return to || from; } };
+  return { frame, kitchen, loadColors, setColor };
 }
